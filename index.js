@@ -1,6 +1,6 @@
 const express = require('express');
 const cors = require('cors');
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 require('dotenv').config();
 // const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const app = express();
@@ -25,9 +25,81 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    
     await client.connect();
    
+const db = client.db("travelDB");
+const packagesCollection = db.collection("packages");
+const guidesCollection = db.collection("tour-guides");
+const storiesCollection = db.collection("stories");
+const bookingsCollection = db.collection("bookings");
+
+// Get all packages
+app.get('/packages', async (req, res) => {
+  const allPackages = await packagesCollection.find().toArray();
+  res.send(allPackages);
+});
+
+// Get 3 random packages
+app.get('/packages/random', async (req, res) => {
+  const packages = await packagesCollection.aggregate([{ $sample: { size: 3 } }]).toArray();
+  res.send(packages);
+});
+
+// Get package details
+app.get('/packages/:id', async (req, res) => {
+  const id = req.params.id;
+  const packageData = await packagesCollection.findOne({ _id: new ObjectId(id) });
+  res.send(packageData);
+});
+
+
+// Get all guides
+app.get('/tour-guides', async (req, res) => {
+  const guides = await guidesCollection.find().toArray();
+  res.send(guides);
+});
+//Get 6 random guides
+app.get('/tour-guides/random', async (req, res) => {
+  const guides = await guidesCollection.aggregate([{ $sample: { size: 6 } }]).toArray();
+  res.send(guides);
+});
+
+// Get guide profile
+app.get('/tour-guides/:id', async (req, res) => {
+  const id = req.params.id;
+  const guide = await guidesCollection.findOne({ _id: new ObjectId(id) });
+  res.send(guide);
+});
+
+// Get 4 random stories
+app.get('/stories/random', async (req, res) => {
+  const stories = await storiesCollection.aggregate([{ $sample: { size: 4 } }]).toArray();
+  res.send(stories);
+});
+
+// Get all stories
+app.get('/stories', async (req, res) => {
+  const allStories = await storiesCollection.find().toArray();
+  res.send(allStories);
+});
+
+// Create new booking (Status: pending)
+app.post('/bookings', async (req, res) => {
+  const booking = req.body;
+  booking.status = 'pending';
+  const result = await bookingsCollection.insertOne(booking);
+  res.send(result);
+});
+
+// Get user's bookings
+app.get('/bookings', async (req, res) => {
+  const email = req.query.email;
+  const result = await bookingsCollection.find({ email }).toArray();
+  res.send(result);
+});
+
+
+
     await client.db("admin").command({ ping: 1 });
     console.log("Pinged your deployment. You successfully connected to MongoDB!");
   } finally {
