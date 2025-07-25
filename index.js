@@ -71,6 +71,64 @@ app.get('/tour-guides/:id', async (req, res) => {
   res.send(guide);
 });
 
+// Add stories---create
+app.post('/stories', async (req, res) => {
+  try {
+    const story = req.body;
+    story.createdAt = new Date();
+    const result = await storiesCollection.insertOne(story);
+    res.send(result);
+  } catch (error) {
+    console.error("Failed to add story:", error.message);
+    res.status(500).send({ message: "Failed to add story" });
+  }
+});
+// Delete a Story
+app.delete('/stories/:id', async (req, res) => {
+  const id = req.params.id;
+  const result = await storiesCollection.deleteOne({ _id: new ObjectId(id) });
+  res.send(result);
+});
+// Update a story
+app.put('/stories/:id', async (req, res) => {
+  const id = req.params.id;
+  const updatedStory = req.body;
+
+  const result = await storiesCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: updatedStory }
+  );
+
+  res.send(result);
+});
+
+// Add a new story to story
+app.patch('/stories/:id/add-image', async (req, res) => {
+  const id = req.params.id;
+  const { newImage } = req.body;
+
+  const result = await storiesCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $push: { images: newImage } }
+  );
+
+  res.send(result);
+});
+
+// Remove a Image 
+app.patch('/stories/:id/remove-image', async (req, res) => {
+  const id = req.params.id;
+  const { imageUrl } = req.body;
+
+  const result = await storiesCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $pull: { images: imageUrl } }
+  );
+
+  res.send(result);
+});
+
+
 // Get 4 random stories
 app.get('/stories/random', async (req, res) => {
   const stories = await storiesCollection.aggregate([{ $sample: { size: 4 } }]).toArray();
@@ -81,6 +139,24 @@ app.get('/stories/random', async (req, res) => {
 app.get('/stories', async (req, res) => {
   const allStories = await storiesCollection.find().toArray();
   res.send(allStories);
+});
+
+// Story by ID--
+app.get('/stories/:id', async (req, res) => {
+  const id = req.params.id;
+  const story = await storiesCollection.findOne({ _id: new ObjectId(id) });
+  res.send(story);
+});
+// Story by random
+app.get('/stories/random', async (req, res) => {
+  try {
+    const stories = await storiesCollection.aggregate([
+      { $sample: { size: 4 } }
+    ]).toArray();
+    res.send(stories);
+  } catch (err) {
+    res.status(500).send({ error: "Failed to fetch stories" });
+  }
 });
 
 // Create new booking (Status: pending)
