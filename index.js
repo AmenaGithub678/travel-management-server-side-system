@@ -32,6 +32,8 @@ const packagesCollection = db.collection("packages");
 const guidesCollection = db.collection("tour-guides");
 const storiesCollection = db.collection("stories");
 const bookingsCollection = db.collection("bookings");
+const guideApplicationsCollection = db.collection("guideApplications");
+
 
 // Get all packages
 app.get('/packages', async (req, res) => {
@@ -90,17 +92,40 @@ app.delete('/stories/:id', async (req, res) => {
   res.send(result);
 });
 // Update a story
+// ✅ Add this improved version:
 app.put('/stories/:id', async (req, res) => {
   const id = req.params.id;
-  const updatedStory = req.body;
+  const { title, description, removeImages = [], addImages = [] } = req.body;
 
-  const result = await storiesCollection.updateOne(
-    { _id: new ObjectId(id) },
-    { $set: updatedStory }
-  );
+  const updateDoc = {
+    $set: {
+      title,
+      description,
+    },
+  };
 
-  res.send(result);
+  // Add image removals
+  if (removeImages.length) {
+    updateDoc.$pull = { images: { $in: removeImages } };
+  }
+
+  // Add image additions
+  if (addImages.length) {
+    updateDoc.$push = { images: { $each: addImages } };
+  }
+
+  try {
+    const result = await storiesCollection.updateOne(
+      { _id: new ObjectId(id) },
+      updateDoc
+    );
+    res.send(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({ message: 'Failed to update story' });
+  }
 });
+
 
 // Add a new story to story
 app.patch('/stories/:id/add-image', async (req, res) => {
@@ -158,6 +183,30 @@ app.get('/stories/random', async (req, res) => {
     res.status(500).send({ error: "Failed to fetch stories" });
   }
 });
+
+
+// Touries--- Join as a guide---Create ApIS
+app.post('/apply-guide', async (req, res) => {
+  const application = req.body;
+  application.status = 'pending'; 
+  application.createdAt = new Date(); 
+  const result = await guideApplicationsCollection.insertOne(application);
+  res.send(result);
+});
+// Join As a Guide ---READ API
+app.get('/apply-guide', async (req, res) => {
+  try {
+    const result = await guideApplicationsCollection.find().sort({ createdAt: -1 }).toArray();
+    res.send(result);
+  } catch (error) {
+    console.error('Error fetching applications:', error);
+    res.status(500).send({ message: 'Failed to fetch applications' });
+  }
+});
+
+
+
+
 
 // Create new booking (Status: pending)
 app.post('/bookings', async (req, res) => {
