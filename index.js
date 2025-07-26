@@ -34,6 +34,9 @@ const storiesCollection = db.collection("stories");
 const bookingsCollection = db.collection("bookings");
 const guideApplicationsCollection = db.collection("guideApplications");
 
+const touriestUsersCollection = db.collection("tourist-users");
+
+
 
 // Get all packages
 app.get('/packages', async (req, res) => {
@@ -73,6 +76,43 @@ app.get('/tour-guides/:id', async (req, res) => {
   res.send(guide);
 });
 
+// Touriest Dashboard
+app.post('/tourist-users', async (req, res) => {
+  const user = req.body;
+  const existingUser = await touriestUsersCollection.findOne({ email: user.email });
+  if (existingUser) {
+    return res.send({ message: 'User already exists' });
+  }
+  const result = await touriestUsersCollection.insertOne(user);
+  res.send(result);
+});
+// Get User by Email (READ)
+app.get('/tourist-users/:email', async (req, res) => {
+  const email = req.params.email;
+  const user = await touriestUsersCollection.findOne({ email });
+  res.send(user);
+});
+//  Update User Profile (PATCH)
+app.patch('/tourist-users/:email', async (req, res) => {
+  const email = req.params.email;
+  const { name, photo } = req.body;
+
+  const result = await touriestUsersCollection.updateOne(
+    { email },
+    {
+      $set: {
+        name,
+        photo
+      }
+    },
+    { upsert: true }
+  );
+
+  res.send(result);
+});
+
+
+
 // Add stories---create
 app.post('/stories', async (req, res) => {
   try {
@@ -92,7 +132,7 @@ app.delete('/stories/:id', async (req, res) => {
   res.send(result);
 });
 // Update a story
-// ✅ Add this improved version:
+
 app.put('/stories/:id', async (req, res) => {
   const id = req.params.id;
   const { title, description, removeImages = [], addImages = [] } = req.body;
@@ -185,7 +225,7 @@ app.get('/stories/random', async (req, res) => {
 });
 
 
-// Touries--- Join as a guide---Create ApIS
+// Touriest--- Join as a guide---Create ApIS
 app.post('/apply-guide', async (req, res) => {
   const application = req.body;
   application.status = 'pending'; 
