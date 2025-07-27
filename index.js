@@ -37,6 +37,13 @@ const guideApplicationsCollection = db.collection("guideApplications");
 const touriestUsersCollection = db.collection("tourist-users");
 
 
+// Create New packages
+// Add a new package
+app.post('/packages', async (req, res) => {
+  const newPackage = req.body;
+  const result = await packagesCollection.insertOne(newPackage);
+  res.send(result);
+});
 
 // Get all packages
 app.get('/packages', async (req, res) => {
