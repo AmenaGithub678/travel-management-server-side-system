@@ -260,7 +260,8 @@ app.post('/bookings', async (req, res) => {
   const booking = req.body;
   booking.status = 'pending';
   const result = await bookingsCollection.insertOne(booking);
-  res.send(result);
+  // res.send(result);
+   res.send({ insertedId: result.insertedId });
 });
 
 // Get user's bookings
@@ -269,6 +270,19 @@ app.get('/bookings', async (req, res) => {
   const result = await bookingsCollection.find({ email }).toArray();
   res.send(result);
 });
+// Cancel (delete) a booking by ID
+app.delete('/bookings/:id', async (req, res) => {
+  const id = req.params.id;
+  const result = await bookingsCollection.deleteOne({ _id: new ObjectId(id) });
+  res.send(result);
+});
+// Get a single booking by ID
+app.get('/bookings/:id', async (req, res) => {
+  const id = req.params.id;
+  const result = await bookingsCollection.findOne({ _id: new ObjectId(id) });
+  res.send(result);
+});
+
 
 
 
