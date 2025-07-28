@@ -36,6 +36,54 @@ const bookingsCollection = db.collection("bookings");
 const guideApplicationsCollection = db.collection("guideApplications");
 const touriestUsersCollection = db.collection("tourist-users");
 const paymentsCollection = db.collection("payments");
+const usersCollection = db.collection('users');
+
+
+app.get('/stories', async (req, res) => {
+  const email = req.query.email;
+  if (email) {
+    const guideStories = await storiesCollection.find({ postedByEmail: email }).toArray();
+    return res.send(guideStories);
+  }
+
+  const allStories = await storiesCollection.find().toArray();
+  res.send(allStories);
+});
+
+
+
+// POST METHOD ===USER COLLECTION
+    app.post('/users', async (req, res) => {
+            const email = req.body.email;
+            const userExists = await usersCollection.findOne({ email })
+            if (userExists) {
+                // update last log in
+                return res.status(200).send({ message: 'User already exists', inserted: false });
+            }
+            const user = req.body;
+            const result = await usersCollection.insertOne(user);
+            res.send(result);
+        })
+// For Role
+  app.get('/user/role', async (req, res) => {
+  const email = req.query.email;
+  if (!email) {
+    return res.status(400).send({ message: 'Email is required' });
+  }
+
+  try {
+    const user = await usersCollection.findOne({ email });
+
+    if (!user) {
+      return res.status(404).send({ message: 'User not found' });
+    }
+
+    res.send(user); // full user with name, photo, role
+  } catch (error) {
+    console.error('Error getting user role:', error);
+    res.status(500).send({ message: 'Server error' });
+  }
+});
 
 // PAYMENT GRT apis
 app.post('/payments', async (req, res) => {
@@ -92,7 +140,7 @@ app.get('/packages/:id', async (req, res) => {
 });
 
 
-// Get all guides
+// Get all Tour---guides
 app.get('/tour-guides', async (req, res) => {
   const guides = await guidesCollection.find().toArray();
   res.send(guides);
@@ -279,6 +327,7 @@ app.get('/apply-guide', async (req, res) => {
 });
 
 
+
 // Create new booking (Status: pending)
 app.post('/bookings', async (req, res) => {
   const booking = req.body;
@@ -361,6 +410,81 @@ app.get('/payments', async (req, res) => {
   res.send(result);
 });
 
+//  Assigned Tours API
+app.get('/assigned-tours', async (req, res) => {
+  const guideId = req.query.guideId;
+  if (!guideId) return res.status(400).send({ error: 'guideId is required' });
+
+  const result = await bookingsCollection.find({ guideId }).toArray();
+  res.send(result);
+});
+
+
+app.patch('/assigned-tours/:id', async (req, res) => {
+  const id = req.params.id;
+  const { status } = req.body;
+
+  const result = await bookingsCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { status } }
+  );
+
+  res.send(result);
+});
+
+
+// ADMIN
+app.get('/admin-stats', async (req, res) => {
+  try {
+    const totalTourGuides = await guidesCollection.estimatedDocumentCount();
+    const totalPackages = await packagesCollection.estimatedDocumentCount();
+    const totalClients = await touriestUsersCollection.estimatedDocumentCount();
+    const totalStories = await storiesCollection.estimatedDocumentCount();
+
+    const payments = await paymentsCollection.find().toArray();
+    const totalPayment = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+
+    res.send({
+      totalTourGuides,
+      totalPackages,
+      totalClients,
+      totalStories,
+      totalPayment,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({ message: 'Error getting admin stats' });
+  }
+});
+
+// User Role Change as a "tour-guide" PATCH /users/role/:email
+app.patch('/users/role/:email', async (req, res) => {
+  const email = req.params.email;
+
+  const result = await usersCollection.updateOne(
+    { email },
+    { $set: { role: 'tour-guide' } }
+  );
+
+  if (result.modifiedCount === 0) {
+    return res.status(404).send({ message: 'User not found or role not changed' });
+  }
+
+  res.send({ message: 'User promoted to tour-guide' });
+});
+
+
+//REMOVE USER GUIDE APPLICATIONS__ DELETE 
+app.delete('/apply-guide/:email', async (req, res) => {
+  const email = req.params.email;
+  const result = await guideApplicationsCollection.deleteOne({ email });
+
+  if (result.deletedCount === 0) {
+    return res.status(404).send({ message: 'Application not found' });
+  }
+
+  res.send({ message: 'Application deleted successfully' });
+});
 
 
     await client.db("admin").command({ ping: 1 });
