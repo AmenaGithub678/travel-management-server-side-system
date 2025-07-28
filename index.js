@@ -2,7 +2,8 @@ const express = require('express');
 const cors = require('cors');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 require('dotenv').config();
-// const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const stripe = require('stripe')(process.env.PAYMENT_GATEWAY_KEY)
+
 const app = express();
 const port = process.env.PORT || 5000;
 
@@ -33,9 +34,35 @@ const guidesCollection = db.collection("tour-guides");
 const storiesCollection = db.collection("stories");
 const bookingsCollection = db.collection("bookings");
 const guideApplicationsCollection = db.collection("guideApplications");
-
 const touriestUsersCollection = db.collection("tourist-users");
+const paymentsCollection = db.collection("payments");
 
+// PAYMENT GRT apis
+app.post('/payments', async (req, res) => {
+  try {
+    const paymentData = req.body;
+    // Basic validation
+     if (!paymentData?.transactionId || !paymentData?.email) {
+       return res.status(400).send({ message: 'Missing required payment fields' });
+    }
+
+    // Insert into paymentsCollection
+    const result = await paymentsCollection.insertOne({
+      ...paymentData,
+      
+      createdAt: new Date(), // Optional: add timestamp
+    });
+
+    res.send({
+      success: true,
+      message: 'Payment recorded successfully',
+      insertedId: result.insertedId,
+    });
+  } catch (error) {
+    console.error('Payment API error:', error);
+    res.status(500).send({ success: false, message: 'Internal Server Error' });
+  }
+});
 
 // Create New packages
 // Add a new package
@@ -252,24 +279,22 @@ app.get('/apply-guide', async (req, res) => {
 });
 
 
-
-
-
 // Create new booking (Status: pending)
 app.post('/bookings', async (req, res) => {
   const booking = req.body;
   booking.status = 'pending';
   const result = await bookingsCollection.insertOne(booking);
-  // res.send(result);
    res.send({ insertedId: result.insertedId });
 });
 
-// Get user's bookings
 app.get('/bookings', async (req, res) => {
-  const email = req.query.email;
-  const result = await bookingsCollection.find({ email }).toArray();
+  const touristEmail = req.query.touristEmail; 
+  const result = await bookingsCollection
+    .find({ touristEmail }) 
+    .toArray();
   res.send(result);
 });
+
 // Cancel (delete) a booking by ID
 app.delete('/bookings/:id', async (req, res) => {
   const id = req.params.id;
@@ -283,6 +308,58 @@ app.get('/bookings/:id', async (req, res) => {
   res.send(result);
 });
 
+// -----Card Apis------------------
+// Get Card ApIs
+// Update booking after successful payment
+app.patch('/bookings/payment/:id', async (req, res) => {
+  const id = req.params.id;
+  const payment = req.body; 
+
+  const updateDoc = {
+    $set: {
+      transactionId: payment.transactionId,
+      status: 'in review',
+      paidAt: new Date(), 
+    },
+  };
+  const result = await bookingsCollection.updateOne(
+    { _id: new ObjectId(id) },
+    updateDoc
+  );
+
+  res.send(result);
+});
+
+// Create Payment Intent
+app.post('/create-payment-intent', async (req, res) => {
+  const {amount} = req.body;
+  try {
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount,
+      currency: 'usd',
+      payment_method_types: ['card'],
+    });
+    res.send({
+      clientSecret: paymentIntent.client_secret,
+    });
+  } catch (error) {
+    res.status(500).send({ error: error.message });
+  }
+});
+
+// Get payment history by email
+app.get('/payments', async (req, res) => {
+  const email = req.query.email;
+  if (!email) {
+    return res.status(400).send({ message: 'Email is required' });
+  }
+
+  const result = await paymentsCollection
+    .find({ email })
+    .sort({ createdAt: -1 }) // most recent first
+    .toArray();
+  res.send(result);
+});
 
 
 
