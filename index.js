@@ -26,7 +26,7 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    await client.connect();
+    // await client.connect();
    
 const db = client.db("travelDB");
 const packagesCollection = db.collection("packages");
@@ -37,7 +37,79 @@ const guideApplicationsCollection = db.collection("guideApplications");
 const touriestUsersCollection = db.collection("tourist-users");
 const paymentsCollection = db.collection("payments");
 const usersCollection = db.collection('users');
+const adminUsersCollection = db.collection("admin-users");
 
+
+app.post('/tour-guides', async (req, res) => {
+  try {
+    const guideData = req.body;
+    const result = await tourGuidesCollection.insertOne(guideData);
+    res.send(result);
+  } catch (error) {
+    console.error('Error inserting tour guide:', error);
+    res.status(500).send({ message: 'Failed to insert tour guide' });
+  }
+});
+
+// Join As a Guide ---READ API
+app.get('/apply-guide', async (req, res) => {
+  try {
+    const result = await guideApplicationsCollection.find({
+      
+    }).sort({ createdAt: -1 }).toArray();
+    res.send(result);
+  } catch (error) {
+    console.error('Error fetching applications:', error);
+    res.status(500).send({ message: 'Failed to fetch applications' });
+  }
+});
+// Accept a guide application by ID and move to tourist-users
+app.patch('/guideApplications/accept/:id', async (req, res) => {
+  try {
+    const applicationId = req.params.id;
+    const application = await guideApplicationsCollection.findOne({ _id: new ObjectId(applicationId) });
+    if (!application) {
+      return res.status(404).send({ message: 'Guide application not found' });
+    }
+    const { name, email, photo } = application;
+
+    if (!name || !email || !photo) {
+      return res.status(400).send({ message: 'Incomplete guide application data' });
+    }
+
+    // Check if already added as tour-guide
+    const existingGuide = await touriestUsersCollection.findOne({ email });
+    if (existingGuide) {
+      return res.status(409).send({ message: 'Guide already exists in tourist-users' });
+    }
+
+    // Add to tourist-users collection
+    const insertResult = await touriestUsersCollection.insertOne({
+      name,
+      email,
+      photo,
+      role: 'tour-guide',
+      joinedAt: new Date(),
+    });
+
+    // Update role in users collection
+    await usersCollection.updateOne(
+      { email },
+      { $set: { role: 'tour-guide' } }
+    );
+
+    // Delete the guide application
+    await guideApplicationsCollection.deleteOne({ _id: new ObjectId(applicationId) });
+
+    // Send back inserted guide info
+    const newGuide = await touriestUsersCollection.findOne({ _id: insertResult.insertedId });
+
+    res.send({ message: 'Guide accepted and added successfully', guide: newGuide });
+  } catch (error) {
+    console.error('Error accepting guide application:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
 
 app.get('/stories', async (req, res) => {
   const email = req.query.email;
@@ -50,34 +122,50 @@ app.get('/stories', async (req, res) => {
   res.send(allStories);
 });
 
+// FOR LOGIN PROBLEM
+app.post('/users', async (req, res) => {
+  const user = req.body;
+  const query = { email: user.email };
 
-
+  const existingUser = await usersCollection.findOne(query);
+  if (existingUser) {
+    return res.send({ message: 'user already exists' });
+  }
+ //  Set default role if not provided
+  user.role = user.role || 'tourist';
+  const result = await usersCollection.insertOne(user);
+  res.send(result);
+});
 // POST METHOD ===USER COLLECTION
-    app.post('/users', async (req, res) => {
-            const email = req.body.email;
-            const userExists = await usersCollection.findOne({ email })
-            if (userExists) {
-                // update last log in
-                return res.status(200).send({ message: 'User already exists', inserted: false });
+    // GET: Get user role by email
+        app.get('/users/:email/role', async (req, res) => {
+            try {
+                const email = req.params.email;
+                if (!email) {
+                    return res.status(400).send({ message: 'Email is required' });
+                }
+                const user = await usersCollection.findOne({ email });
+                if (!user) {
+                    return res.status(404).send({ message: 'User not found' });
+                }
+                res.send({ role: user.role || 'user' });
+            } catch (error) {
+                console.error('Error getting user role:', error);
+                res.status(500).send({ message: 'Failed to get role' });
             }
-            const user = req.body;
-            const result = await usersCollection.insertOne(user);
-            res.send(result);
-        })
+        });
+
 // For Role
   app.get('/user/role', async (req, res) => {
   const email = req.query.email;
   if (!email) {
     return res.status(400).send({ message: 'Email is required' });
   }
-
   try {
     const user = await usersCollection.findOne({ email });
-
     if (!user) {
       return res.status(404).send({ message: 'User not found' });
     }
-
     res.send(user); // full user with name, photo, role
   } catch (error) {
     console.error('Error getting user role:', error);
@@ -142,23 +230,41 @@ app.get('/packages/:id', async (req, res) => {
 
 // Get all Tour---guides
 app.get('/tour-guides', async (req, res) => {
-  const guides = await guidesCollection.find().toArray();
+  const guides = await touriestUsersCollection.find().toArray();
   res.send(guides);
 });
 //Get 6 random guides
 app.get('/tour-guides/random', async (req, res) => {
-  const guides = await guidesCollection.aggregate([{ $sample: { size: 6 } }]).toArray();
+  const guides = await touriestUsersCollection.aggregate([{ $sample: { size: 6 } }]).toArray();
   res.send(guides);
 });
 
-// Get guide profile
+
+// Get Tourist-guide profile by ID
 app.get('/tour-guides/:id', async (req, res) => {
   const id = req.params.id;
-  const guide = await guidesCollection.findOne({ _id: new ObjectId(id) });
-  res.send(guide);
+  try {
+    const guide = await touriestUsersCollection.findOne({ _id: new ObjectId(id) });
+    if (!guide) {
+      return res.status(404).send({ message: 'Guide not found' });
+    }
+    res.send(guide);
+  } catch (error) {
+    console.error('Error fetching guide:', error);
+    res.status(500).send({ message: 'Server error fetching guide' });
+  }
 });
 
-// Touriest Dashboard
+
+app.get('/tour-guides/email/:email', async (req, res) => {
+  const email = req.params.email;
+  const guide = await touriestUsersCollection.findOne({ email });
+  if (!guide) {
+    return res.status(404).send({ message: 'Guide not found' });
+  }
+  res.send(guide);
+});
+// Tourist Dashboard
 app.post('/tourist-users', async (req, res) => {
   const user = req.body;
   const existingUser = await touriestUsersCollection.findOne({ email: user.email });
@@ -178,7 +284,6 @@ app.get('/tourist-users/:email', async (req, res) => {
 app.patch('/tourist-users/:email', async (req, res) => {
   const email = req.params.email;
   const { name, photo } = req.body;
-
   const result = await touriestUsersCollection.updateOne(
     { email },
     {
@@ -189,9 +294,50 @@ app.patch('/tourist-users/:email', async (req, res) => {
     },
     { upsert: true }
   );
-
   res.send(result);
 });
+
+
+
+// GET Admin by Email (READ) ---ADMIN
+app.get('/admin-users/:email', async (req, res) => {
+  const email = req.params.email;
+  try {
+    const admin = await adminUsersCollection.findOne({ email });
+    if (!admin) {
+      return res.status(404).send({ message: 'Admin not found' });
+    }
+    res.send(admin);
+  } catch (error) {
+    console.error('Error getting admin:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+// PATCH Admin Profile (UPDATE)
+app.patch('/admin-users/:email', async (req, res) => {
+  const email = req.params.email;
+  const { name, photo, phone, address } = req.body;
+
+  const updateFields = {};
+  if (name) updateFields.name = name;
+  if (photo) updateFields.photo = photo;
+  if (phone) updateFields.phone = phone;
+  if (address) updateFields.address = address;
+
+  try {
+    const result = await adminUsersCollection.updateOne(
+      { email },
+      { $set: updateFields },
+      { upsert: true }
+    );
+    res.send(result);
+  } catch (error) {
+    console.error('Error updating admin profile:', error);
+    res.status(500).send({ message: 'Failed to update admin profile' });
+  }
+});
+
+
 
 
 
@@ -247,7 +393,6 @@ app.put('/stories/:id', async (req, res) => {
     res.status(500).send({ message: 'Failed to update story' });
   }
 });
-
 
 // Add a new story to story
 app.patch('/stories/:id/add-image', async (req, res) => {
@@ -306,7 +451,6 @@ app.get('/stories/random', async (req, res) => {
   }
 });
 
-
 // Touriest--- Join as a guide---Create ApIS
 app.post('/apply-guide', async (req, res) => {
   const application = req.body;
@@ -325,9 +469,6 @@ app.get('/apply-guide', async (req, res) => {
     res.status(500).send({ message: 'Failed to fetch applications' });
   }
 });
-
-
-
 // Create new booking (Status: pending)
 app.post('/bookings', async (req, res) => {
   const booking = req.body;
@@ -458,46 +599,106 @@ app.get('/admin-stats', async (req, res) => {
 });
 
 // User Role Change as a "tour-guide" PATCH /users/role/:email
+
 app.patch('/users/role/:email', async (req, res) => {
   const email = req.params.email;
 
-  const result = await usersCollection.updateOne(
-    { email },
-    { $set: { role: 'tour-guide' } }
-  );
+  try {
+    const user = await usersCollection.findOne({ email });
+    if (!user) {
+      return res.status(404).send({ message: 'User not found' });
+    }
 
-  if (result.modifiedCount === 0) {
-    return res.status(404).send({ message: 'User not found or role not changed' });
+    if (user.role === 'tour-guide') {
+      return res.status(200).send({ message: 'User is already a tour-guide' });
+    }
+    const result = await usersCollection.updateOne(
+      { email },
+      { $set: { role: 'tour-guide' } }
+    );
+    res.send({ message: 'User promoted to tour-guide' });
+  } catch (error) {
+    console.error('Error updating user role:', error);
+    res.status(500).send({ message: 'Server error' });
   }
-
-  res.send({ message: 'User promoted to tour-guide' });
 });
+
+
+// Get all users---For manage users page admin
+// app.get('/users', async (req, res) => {
+//   try {
+//     const users = await usersCollection.find().toArray();
+//     res.send(users);
+//   } catch (error) {
+//     console.error('Failed to get users:', error);
+//     res.status(500).send({ message: 'Failed to fetch users' });
+//   }
+// });
+
+
+// ✅ Get users with optional role filtering for Manage Users page
+// app.get('/users', async (req, res) => {
+//   try {
+//     const role = req.query.role; // e.g., ?role=tour-guide
+//     const query = role && role !== 'all' ? { role } : {}; // default: all users
+
+//     const users = await usersCollection.find(query).toArray();
+//     res.send(users);
+//   } catch (error) {
+//     console.error('Failed to get users:', error);
+//     res.status(500).send({ message: 'Failed to fetch users' });
+//   }
+// });
+
+
+
+// ✅ Get users with optional role filter and pagination
+app.get('/users', async (req, res) => {
+  try {
+    const role = req.query.role;
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    const query = role && role !== 'all' ? { role } : {};
+
+    const users = await usersCollection.find(query)
+      .skip(skip)
+      .limit(limit)
+      .toArray();
+
+    const total = await usersCollection.countDocuments(query);
+
+    res.send({
+      users,
+      total,
+    });
+  } catch (error) {
+    console.error('Failed to get users:', error);
+    res.status(500).send({ message: 'Failed to fetch users' });
+  }
+});
+
+
 
 
 //REMOVE USER GUIDE APPLICATIONS__ DELETE 
 app.delete('/apply-guide/:email', async (req, res) => {
   const email = req.params.email;
   const result = await guideApplicationsCollection.deleteOne({ email });
-
   if (result.deletedCount === 0) {
     return res.status(404).send({ message: 'Application not found' });
   }
 
   res.send({ message: 'Application deleted successfully' });
 });
-
-
-    await client.db("admin").command({ ping: 1 });
+// await client.db("admin").command({ ping: 1 });
     console.log("Pinged your deployment. You successfully connected to MongoDB!");
-  } finally {
-   
-    // await client.close();
+  } finally {  
+// await client.close();
   }
 }
 run().catch(console.dir);
-
-
-
 // Test route
 app.get('/', (req, res) => {
   res.send('Travel server is Running');
