@@ -407,7 +407,7 @@ app.patch('/stories/:id/add-image', async (req, res) => {
   res.send(result);
 });
 
-// Remove a Image 
+// Remove a Image with patch 
 app.patch('/stories/:id/remove-image', async (req, res) => {
   const id = req.params.id;
   const { imageUrl } = req.body;
@@ -433,7 +433,7 @@ app.get('/stories', async (req, res) => {
   res.send(allStories);
 });
 
-// Story by ID--
+// Story set by ID--
 app.get('/stories/:id', async (req, res) => {
   const id = req.params.id;
   const story = await storiesCollection.findOne({ _id: new ObjectId(id) });
